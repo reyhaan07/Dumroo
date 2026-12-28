@@ -1,0 +1,23 @@
+order_id,region,product,amount
+A001,North,Notebooks,"₹1,200"
+A002, north ,Pens,340
+A003,South,Backpacks,"2,150"
+A004,SOUTH,Notebooks,980
+A005,East,Pens,Rs 410
+A006,West,Backpacks,3100
+A007,Central,Lamps,1450
+A003,South,Backpacks,"2,150"
+A008,east,Lamps,890
+A009,West,Notebooks,N/A
+A010,North,Backpacks,2780
+A011,Central,Pens,265
+A012,South,Lamps,1320
+A013,West,Pens,515
+A014,East,Notebooks,1675
+A015,North,Lamps,
+A016,Central,Backpacks,1990
+A017,west,Notebooks,1045
+A010,North,Backpacks,2780
+A018,South,Pens,385
+A019,East,Backpacks,2240
+A020,North,Notebooks,1130

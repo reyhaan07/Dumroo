@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent network</title>
+<style>
+  :root { --ink:#1d2433; --soft:#5c667a; --line:#d9dee7; --good:#19704a; --bad:#b3312c; --human:#6b3fa0; }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.45 system-ui,sans-serif; color:var(--ink); background:#f5f6f9; height:100vh; display:flex; flex-direction:column }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:12px 20px; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+  h1 { font-size:18px; margin:0 14px 0 0 } h2 { font-size:15px; margin:0 0 10px }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); cursor:pointer }
+  button:hover { border-color:var(--ink) } button:disabled { opacity:.45; cursor:default }
+  button.current { background:var(--ink); color:#fff; opacity:1 }
+  #stop-all { margin-left:auto; background:var(--bad); border-color:var(--bad); color:#fff; font-weight:600 }
+  main { flex:1; min-height:0; display:grid; grid-template-columns:400px 1fr; }
+  section { padding:16px 20px; overflow:auto; min-height:0 }
+  #right { display:flex; flex-direction:column; border-left:1px solid var(--line); background:#fff }
+  .agent { background:#fff; border:1px solid var(--line); border-radius:8px; padding:9px 12px; margin-bottom:8px }
+  .agent.off { background:#fbeeed; border-color:#e6b9b6 }
+  .row { display:flex; justify-content:space-between; gap:8px; align-items:center }
+  .soft { color:var(--soft); font-size:13px } .agent button { padding:2px 9px; font-size:13px }
+  .bar { height:6px; background:#e7eaf0; border-radius:3px; margin:6px 0 } .bar div { height:100%; border-radius:3px; background:var(--good); transition:width .3s }
+  #log { flex:1; overflow:auto; min-height:0 }
+  .event { padding:5px 0 5px 10px; border-left:3px solid var(--line); margin-bottom:5px }
+  .good { border-color:var(--good) } .bad { border-color:var(--bad) } .human { border-color:var(--human) }
+  .bad .what { color:var(--bad) } .good .what { color:var(--good) } .human .what { color:var(--human) }
+  #outcome:not(:empty) { border-top:2px solid var(--ink); margin-top:10px; padding-top:10px; max-height:45%; overflow:auto }
+  #outcome p { margin:0 0 7px; white-space:pre-line } #outcome b { display:block }
+  @media (max-width:800px) { body { height:auto } main { grid-template-columns:1fr } }
+</style>
+<header>
+  <h1>Agent network</h1>
+  <span id="scenarios"></span>
+  <button id="stop-all">Stop all agents</button>
+</header>
+<main>
+  <section><h2>Agents</h2><div id="agents"></div><h2>Finished tasks</h2><div id="tasks" class="soft"></div></section>
+  <section id="right"><h2 id="title">What happened and why</h2><div id="log"></div><div id="outcome"></div></section>
+</main>
+<script>
+const NAMES = { "teamwork":"Teamwork", "impersonation":"Attack 1: Impersonation", "fake-reviews":"Attack 2: Fake reviews",
+  "bad-work":"Attack 3: Bad work", "patient-cheat":"Attack 3b: Patient cheat", "stop-button":"Human stop" };
+const $ = id => document.getElementById(id);
+const press = path => fetch(path, { method:"POST", headers:{ "X-Dashboard":"yes" } }).then(refresh);
+
+// Agent names and messages are untrusted, so everything is added as text, never as HTML.
+function add(parent, tag, text = "", className = "") {
+  const node = document.createElement(tag);
+  node.textContent = text; node.className = className;
+  parent.append(node);
+  return node;
+}
+function button(parent, text, path) {
+  const node = add(parent, "button", text);
+  node.onclick = () => press(path);
+  return node;
+}
+
+function drawAgent(agent) {
+  const off = agent.quarantined || agent.stopped;
+  const card = add($("agents"), "div", "", "agent" + (off ? " off" : ""));
+  const top = add(card, "div", "", "row");
+  const status = agent.quarantined ? " (quarantined)" : agent.stopped ? " (stopped)" : "";
+  add(top, "b", agent.name + status);
+  const right = add(top, "span", `trust ${agent.trust} `);
+  button(right, agent.stopped ? "Resume" : "Stop", `/${agent.stopped ? "resume" : "stop"}/${agent.id}`);
+  add(add(card, "div", "", "bar"), "div").style.width = agent.trust + "%";
+  add(card, "div", `Owner: ${agent.owner}${agent.vouched ? ", vouched for by a human" : ""}`, "soft");
+  add(card, "div", `Can: ${agent.skills.join(", ") || "order work"}. Allowed to: ${agent.allowed.join(", ") || "nothing"}`, "soft");
+}
+
+let shown = "";
+async function refresh() {
+  const text = await (await fetch("/state")).text();
+  if (text === shown) return;  // nothing changed, so leave the page alone
+  shown = text;
+  const state = JSON.parse(text);
+
+  $("scenarios").replaceChildren();
+  for (const [key, name] of Object.entries(NAMES)) {
+    const node = button($("scenarios"), name, "/run/" + key);
+    node.disabled = state.running;
+    if (key === state.scenario) node.className = "current";
+    $("scenarios").append(" ");
+  }
+  $("stop-all").textContent = state.all_stopped ? "Let agents work again" : "Stop all agents";
+  $("stop-all").onclick = () => press(state.all_stopped ? "/resume-all" : "/stop-all");
+
+  $("agents").replaceChildren();
+  state.agents.forEach(drawAgent);
+  $("tasks").replaceChildren();
+  state.tasks.forEach(task => {
+    const row = add($("tasks"), "div", "", "row agent");
+    add(row, "span", `${task.id}: ${task.worker}, ${task.skill}, ${task.passed ? "passed" : "failed"}`);
+    if (task.passed) button(row, "Dispute", "/dispute/" + task.id);
+  });
+
+  $("title").textContent = "What happened and why" + (state.log_intact ? "" : " (WARNING: this log was changed)");
+  $("outcome").replaceChildren();
+  for (const [title, body] of Object.entries(state.outcome)) add($("outcome"), "p", body).prepend(Object.assign(document.createElement("b"), { textContent:title }));
+  $("log").replaceChildren();
+  state.log.forEach(entry => {
+    const row = add($("log"), "div", "", "event " + entry.kind);
+    add(row, "div", `${entry.who}: ${entry.what}`, "what");
+    if (entry.why) add(row, "div", "Why: " + entry.why, "soft");
+  });
+  $("log").scrollTop = $("log").scrollHeight;
+}
+refresh(); setInterval(refresh, 250);
+</script>
+</html>
